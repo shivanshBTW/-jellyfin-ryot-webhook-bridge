@@ -17,49 +17,13 @@ type SearchAttempt = {
   lot: string;
 };
 
-const metadataSearchIdQuery = `
-  query MetadataSearch($input: MetadataSearchInput!) {
-    metadataSearch(input: $input) {
-      items
-      details {
-        total
-        nextPage
-      }
-    }
-  }
-`;
-
-const metadataSearchObjectQuery = `
-  query MetadataSearch($input: MetadataSearchInput!) {
-    metadataSearch(input: $input) {
-      details {
-        total
-        nextPage
-      }
-      items {
-        title
-        name
-        identifier
-        id
-        metadataId
-        source
-        lot
-        publishYear
-        year
-      }
-    }
-  }
-`;
-
-const metadataSearchCachedQuery = `
+const metadataSearchQuery = `
   query MetadataSearch($input: MetadataSearchInput!) {
     metadataSearch(input: $input) {
       cacheId
-      searchId
       response {
         items
         details {
-          total
           nextPage
         }
       }
@@ -89,11 +53,58 @@ export class RyotClient {
   }
 
   async resolveMetadataId(target: RyotSearchTarget): Promise<string> {
+    if (target.tmdbId) {
+      try {
+        const metadataId = await this.commitMetadataFromExternalIdentifier(
+          target,
+          "TMDB",
+          target.tmdbId,
+        );
+        logInfo("Resolved Ryot metadata ID from Jellyfin TMDB ID", {
+          metadataId,
+          searchedTitle: target.title,
+          tmdbId: target.tmdbId,
+        });
+        return metadataId;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const details = error instanceof HttpError ? error.details : undefined;
+        logWarn("Could not resolve Ryot metadata ID from TMDB ID", {
+          title: target.title,
+          tmdbId: target.tmdbId,
+          message,
+          details,
+        });
+        throw new HttpError(
+          502,
+          "Unable to resolve Ryot metadata ID from Jellyfin TMDB ID; refusing unsafe search fallback",
+          {
+            title: target.title,
+            tmdbId: target.tmdbId,
+            message,
+            details,
+          },
+        );
+      }
+    }
+
     const search = await this.searchMetadata(target);
     logInfo("Ryot metadataSearch raw response", compactJson(search.raw));
 
     const directIds = findStringArraysByKey(search.raw, "items").flat();
     if (directIds.length > 0) {
+      if (target.tmdbId) {
+        throw new HttpError(
+          502,
+          "Ryot search returned only metadata IDs, so the TMDB match cannot be verified",
+          {
+            title: target.title,
+            tmdbId: target.tmdbId,
+            candidateIds: directIds,
+          },
+        );
+      }
+
       const metadataId = directIds[0];
       logInfo("Resolved Ryot metadata ID from search ID list", {
         metadataId,
@@ -172,41 +183,34 @@ export class RyotClient {
 
   private async searchMetadata(target: RyotSearchTarget): Promise<SearchAttempt> {
     const lotCandidates =
-      target.lot === "MOVIE" ? ["Movie", "MOVIE"] : ["Show", "SHOW"];
-    const sourceCandidates = ["Tmdb", "TMDB"];
-    const queryCandidates = [
-      metadataSearchIdQuery,
-      metadataSearchObjectQuery,
-      metadataSearchCachedQuery,
-    ];
+      target.lot === "MOVIE" ? ["MOVIE", "Movie"] : ["SHOW", "Show"];
+    const sourceCandidates = ["TMDB", "Tmdb"];
     const errors: string[] = [];
 
     for (const lot of lotCandidates) {
       for (const source of sourceCandidates) {
-        for (const query of queryCandidates) {
-          try {
-            const data = await this.graphql<Record<string, unknown>>(query, {
-              input: {
-                lot,
-                source,
-                search: {
-                  query: target.title,
-                  take: 5,
-                },
-              },
-            });
-            return { raw: data, source, lot };
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            const details = error instanceof HttpError ? error.details : undefined;
-            errors.push(`${lot}/${source}: ${message} ${formatErrorDetails(details)}`);
-            logWarn("Ryot metadataSearch attempt failed", {
+        try {
+          const data = await this.graphql<Record<string, unknown>>(metadataSearchQuery, {
+            input: {
               lot,
               source,
-              message,
-              details,
-            });
-          }
+              search: {
+                query: target.title,
+                take: 5,
+              },
+            },
+          });
+          return { raw: data, source, lot };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const details = error instanceof HttpError ? error.details : undefined;
+          errors.push(`${lot}/${source}: ${message} ${formatErrorDetails(details)}`);
+          logWarn("Ryot metadataSearch attempt failed", {
+            lot,
+            source,
+            message,
+            details,
+          });
         }
       }
     }
@@ -227,8 +231,8 @@ export class RyotClient {
     });
 
     const lotCandidates =
-      target.lot === "MOVIE" ? ["Movie", "MOVIE"] : ["Show", "SHOW"];
-    const sourceCandidates = uniqueStrings([source, "Tmdb", "TMDB"]);
+      target.lot === "MOVIE" ? ["MOVIE", "Movie"] : ["SHOW", "Show"];
+    const sourceCandidates = uniqueStrings([source, "TMDB", "Tmdb"]);
     const errors: string[] = [];
 
     for (const lotCandidate of lotCandidates) {

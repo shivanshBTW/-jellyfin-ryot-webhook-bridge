@@ -75,6 +75,12 @@ app.post(
         timestamp: new Date().toISOString(),
       });
 
+      logInfo('Marked Ryot movie completed', {
+        title,
+        metadataId,
+        ryotResult,
+      });
+
       res.json({
         ok: true,
         action: 'marked_completed',
@@ -110,6 +116,14 @@ app.post(
       timestamp: new Date().toISOString(),
       showSeasonNumber: seasonNumber,
       showEpisodeNumber: episodeNumber,
+    });
+
+    logInfo('Marked Ryot episode completed', {
+      title,
+      seasonNumber,
+      episodeNumber,
+      metadataId,
+      ryotResult,
     });
 
     res.json({
