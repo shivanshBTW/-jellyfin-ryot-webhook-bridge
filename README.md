@@ -24,11 +24,15 @@ Do not send playback events to this bridge. Do not send `MarkPlayed` to the offi
 
 ## Behavior
 
-- `MarkPlayed` + `Movie`: searches Ryot for the movie and marks it completed.
-- `MarkPlayed` + `Episode`: searches Ryot for the show and marks the specific season/episode completed.
+- `MarkPlayed` + `Movie`: searches Ryot, verifies the matching movie by TMDB ID when available, and marks it completed.
+- `MarkPlayed` + `Episode`: searches Ryot, verifies the matching show by TMDB ID when available, and marks the specific season/episode completed.
 - `MarkUnplayed`: logs the event and returns a safe ignored response. Ryot history deletion is intentionally not implemented.
 - Unsupported notification types or item types return a clear error.
 - The server only binds to `127.0.0.1`.
+
+For safety, the bridge does not blindly trust the first Ryot search result. Current Ryot versions can return cached metadata ID lists from `metadataSearch`, so the bridge calls `metadataDetails` for each candidate and only accepts a result whose `source`, `identifier`, and media type match the Jellyfin payload.
+
+`MarkUnplayed` is ignored because deleting Ryot history is destructive and ambiguous. Unwatching in Jellyfin could mean deleting one entry, all entries, only the latest entry, or an episode-specific entry. The bridge keeps this first version additive only.
 
 ## Setup
 
@@ -130,7 +134,7 @@ Create a second Generic Destination only for manual watched/unwatched events:
 - URL: `http://localhost:8787/jellyfin-markplayed`
 - Events: `MarkPlayed`, `MarkUnplayed`
 
-Use this JSON template:
+If your Jellyfin Webhook plugin lets you configure a JSON template, use this:
 
 ```json
 {
@@ -163,6 +167,8 @@ Values may arrive as empty strings. The bridge converts empty strings to `undefi
 
 For episodes, `ParentIndexNumber` is used as the season number and `IndexNumber` is used as the episode number.
 
+The bridge also accepts Jellyfin Webhook plugin's structured payload shape with top-level `Event`, `Item`, `User`, and `Server` objects. In that mode it infers watched/unwatched from the event name or watched flags such as `Item.UserData.Played`.
+
 ## PM2 on Windows
 
 Install PM2 and Windows startup support:
@@ -194,6 +200,6 @@ pm2 delete ryot-jellyfin-bridge
 
 ## Notes
 
-Ryot search responses can vary by version. This bridge first expects `metadataSearch` to return committed metadata IDs in `items`. If Ryot returns object-shaped search items instead, the bridge tries to extract a matching TMDB/title/year result and uses Ryot's older `commitMetadata` fallback to obtain a metadata ID.
+Ryot search responses can vary by version. This bridge supports the cached search response shape where `metadataSearch` returns candidate metadata IDs under `response.items`.
 
-If Ryot returns only a cache/search ID and no resolvable metadata ID, the bridge logs the raw response and returns a clear error.
+When Jellyfin provides a TMDB ID, the bridge verifies candidates through `metadataDetails` before updating progress. If no candidate matches the TMDB ID exactly, it fails safely instead of marking a guessed item watched.
