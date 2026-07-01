@@ -14,6 +14,7 @@ type GraphQLResponse<T> = {
 type SearchAttempt = {
   raw: unknown;
   source: string;
+  lot: string;
 };
 
 const metadataSearchIdQuery = `
@@ -170,7 +171,9 @@ export class RyotClient {
   }
 
   private async searchMetadata(target: RyotSearchTarget): Promise<SearchAttempt> {
-    const sourceCandidates = ["TMDB", "Tmdb"];
+    const lotCandidates =
+      target.lot === "MOVIE" ? ["Movie", "MOVIE"] : ["Show", "SHOW"];
+    const sourceCandidates = ["Tmdb", "TMDB"];
     const queryCandidates = [
       metadataSearchIdQuery,
       metadataSearchObjectQuery,
@@ -178,24 +181,32 @@ export class RyotClient {
     ];
     const errors: string[] = [];
 
-    for (const source of sourceCandidates) {
-      for (const query of queryCandidates) {
-        try {
-          const data = await this.graphql<Record<string, unknown>>(query, {
-            input: {
-              lot: target.lot,
-              source,
-              search: {
-                query: target.title,
-                take: 5,
+    for (const lot of lotCandidates) {
+      for (const source of sourceCandidates) {
+        for (const query of queryCandidates) {
+          try {
+            const data = await this.graphql<Record<string, unknown>>(query, {
+              input: {
+                lot,
+                source,
+                search: {
+                  query: target.title,
+                  take: 5,
+                },
               },
-            },
-          });
-          return { raw: data, source };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          errors.push(`${source}: ${message}`);
-          logWarn("Ryot metadataSearch attempt failed", { source, message });
+            });
+            return { raw: data, source, lot };
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            const details = error instanceof HttpError ? error.details : undefined;
+            errors.push(`${lot}/${source}: ${message} ${formatErrorDetails(details)}`);
+            logWarn("Ryot metadataSearch attempt failed", {
+              lot,
+              source,
+              message,
+              details,
+            });
+          }
         }
       }
     }
@@ -215,28 +226,35 @@ export class RyotClient {
       identifier,
     });
 
-    const sourceCandidates = uniqueStrings([source, "TMDB", "Tmdb"]);
+    const lotCandidates =
+      target.lot === "MOVIE" ? ["Movie", "MOVIE"] : ["Show", "SHOW"];
+    const sourceCandidates = uniqueStrings([source, "Tmdb", "TMDB"]);
     const errors: string[] = [];
 
-    for (const sourceCandidate of sourceCandidates) {
-      try {
-        const data = await this.graphql<{ commitMetadata: { id: string } }>(
-          commitMetadataMutation,
-          {
-            input: {
-              name: target.title,
-              unique: {
-                lot: target.lot,
-                source: sourceCandidate,
-                identifier,
+    for (const lotCandidate of lotCandidates) {
+      for (const sourceCandidate of sourceCandidates) {
+        try {
+          const data = await this.graphql<{ commitMetadata: { id: string } }>(
+            commitMetadataMutation,
+            {
+              input: {
+                name: target.title,
+                unique: {
+                  lot: lotCandidate,
+                  source: sourceCandidate,
+                  identifier,
+                },
               },
             },
-          },
-        );
-        return data.commitMetadata.id;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        errors.push(`${sourceCandidate}: ${message}`);
+          );
+          return data.commitMetadata.id;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const details = error instanceof HttpError ? error.details : undefined;
+          errors.push(
+            `${lotCandidate}/${sourceCandidate}: ${message} ${formatErrorDetails(details)}`,
+          );
+        }
       }
     }
 
@@ -391,4 +409,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values.filter((value) => value.trim().length > 0))];
+}
+
+function formatErrorDetails(details: unknown): string {
+  if (!details) return "";
+  if (Array.isArray(details)) {
+    return details
+      .map((detail) => {
+        if (isRecord(detail) && typeof detail.message === "string") {
+          return detail.message;
+        }
+        return JSON.stringify(detail);
+      })
+      .join("; ");
+  }
+  return JSON.stringify(details);
 }
