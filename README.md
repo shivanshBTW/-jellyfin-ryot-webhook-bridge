@@ -129,50 +129,18 @@ Expected response:
 
 ## Jellyfin Webhook Configuration
 
-Create a second Generic Destination only for manual watched/unwatched events:
+This bridge is meant to be used alongside Ryot's official Jellyfin Sink setup. Follow Ryot's official Jellyfin Sink guide for playback tracking, using the Jellyfin webhook plugin with `Payload format => Default` and playback/progress events: [Jellyfin Sink | Ryot Documentation](https://docs.ryot.io/integrations/jellyfin-sink.html).
+
+Create a separate webhook destination only for manual watched/unwatched events:
 
 - URL: `http://localhost:8787/jellyfin-markplayed`
+- Payload format: `Default`
 - Events: `MarkPlayed`, `MarkUnplayed`
+- Listen to events only for: your Jellyfin user
 
-If your Jellyfin Webhook plugin lets you configure a JSON template, use this:
+Keep the official Ryot Jellyfin Sink destination separate for `Play`, `Pause`, `Resume`, `Stop`, and `Progress`. Do not send playback/progress events to this bridge.
 
-```json
-{
-  "NotificationType": "{{NotificationType}}",
-  "ServerName": "{{ServerName}}",
-  "ServerUrl": "{{ServerUrl}}",
-  "NotificationUsername": "{{NotificationUsername}}",
-  "UserId": "{{UserId}}",
-  "ClientName": "{{ClientName}}",
-  "DeviceName": "{{DeviceName}}",
-  "Item": {
-    "Id": "{{ItemId}}",
-    "Name": "{{Name}}",
-    "Type": "{{ItemType}}",
-    "ProductionYear": "{{Year}}",
-    "SeriesName": "{{SeriesName}}",
-    "SeriesId": "{{SeriesId}}",
-    "ParentIndexNumber": "{{SeasonNumber}}",
-    "IndexNumber": "{{EpisodeNumber}}",
-    "ProviderIds": {
-      "Tmdb": "{{Provider_tmdb}}",
-      "Imdb": "{{Provider_imdb}}",
-      "Tvdb": "{{Provider_tvdb}}"
-    },
-    "SeriesProviderIds": {
-      "Tmdb": "{{SeriesProvider_tmdb}}",
-      "Imdb": "{{SeriesProvider_imdb}}",
-      "Tvdb": "{{SeriesProvider_tvdb}}"
-    }
-  }
-}
-```
-
-Values may arrive as empty strings. The bridge converts empty strings to `undefined` internally and converts `ProductionYear`, `ParentIndexNumber`, and `IndexNumber` to numbers.
-
-For episodes, `ParentIndexNumber` is used as the season number and `IndexNumber` is used as the episode number. If your Jellyfin Webhook plugin supports series provider template variables, include `SeriesProviderIds` so the bridge can use the show TMDB ID. Unsupported unresolved placeholders like `{{SeriesProvider_tmdb}}` are ignored safely.
-
-The bridge also accepts Jellyfin Webhook plugin's structured payload shape with top-level `Event`, `Item`, `User`, and `Server` objects. In that mode it infers watched/unwatched from the event name or watched flags such as `Item.UserData.Played`, and it checks common nested series provider ID locations for episode events.
+The bridge accepts the default Jellyfin webhook plugin payload shape with top-level `Event`, `Item`, `User`, and `Server` objects. It infers watched/unwatched from the event name or watched flags such as `Item.UserData.Played`, and it uses `ParentIndexNumber` / `IndexNumber` as the show season and episode numbers.
 
 ## PM2 on Windows
 
