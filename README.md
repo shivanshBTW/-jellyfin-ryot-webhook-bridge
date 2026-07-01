@@ -158,6 +158,11 @@ If your Jellyfin Webhook plugin lets you configure a JSON template, use this:
       "Tmdb": "{{Provider_tmdb}}",
       "Imdb": "{{Provider_imdb}}",
       "Tvdb": "{{Provider_tvdb}}"
+    },
+    "SeriesProviderIds": {
+      "Tmdb": "{{SeriesProvider_tmdb}}",
+      "Imdb": "{{SeriesProvider_imdb}}",
+      "Tvdb": "{{SeriesProvider_tvdb}}"
     }
   }
 }
@@ -165,9 +170,9 @@ If your Jellyfin Webhook plugin lets you configure a JSON template, use this:
 
 Values may arrive as empty strings. The bridge converts empty strings to `undefined` internally and converts `ProductionYear`, `ParentIndexNumber`, and `IndexNumber` to numbers.
 
-For episodes, `ParentIndexNumber` is used as the season number and `IndexNumber` is used as the episode number.
+For episodes, `ParentIndexNumber` is used as the season number and `IndexNumber` is used as the episode number. If your Jellyfin Webhook plugin supports series provider template variables, include `SeriesProviderIds` so the bridge can use the show TMDB ID. Unsupported unresolved placeholders like `{{SeriesProvider_tmdb}}` are ignored safely.
 
-The bridge also accepts Jellyfin Webhook plugin's structured payload shape with top-level `Event`, `Item`, `User`, and `Server` objects. In that mode it infers watched/unwatched from the event name or watched flags such as `Item.UserData.Played`.
+The bridge also accepts Jellyfin Webhook plugin's structured payload shape with top-level `Event`, `Item`, `User`, and `Server` objects. In that mode it infers watched/unwatched from the event name or watched flags such as `Item.UserData.Played`, and it checks common nested series provider ID locations for episode events.
 
 ## PM2 on Windows
 

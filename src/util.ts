@@ -12,6 +12,7 @@ export class HttpError extends Error {
 export function cleanString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
+  if (/^\{\{.+\}\}$/.test(trimmed)) return undefined;
   return trimmed.length > 0 ? trimmed : undefined;
 }
 

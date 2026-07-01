@@ -28,13 +28,22 @@ const payloadSchema = z
           .object({
             Tmdb: z.unknown().optional(),
             TMDb: z.unknown().optional(),
+            TMDB: z.unknown().optional(),
+            tmdb: z.unknown().optional(),
             Imdb: z.unknown().optional(),
             IMDb: z.unknown().optional(),
+            IMDB: z.unknown().optional(),
+            imdb: z.unknown().optional(),
             Tvdb: z.unknown().optional(),
             TVDb: z.unknown().optional(),
+            TVDB: z.unknown().optional(),
+            tvdb: z.unknown().optional(),
           })
           .passthrough()
           .optional(),
+        SeriesProviderIds: z.unknown().optional(),
+        Series: z.unknown().optional(),
+        Show: z.unknown().optional(),
         UserData: z.unknown().optional(),
       })
       .passthrough(),
@@ -59,9 +68,18 @@ export function parseJellyfinWebhook(payload: unknown): JellyfinWebhook {
     });
   }
 
-  const providerIds = raw.Item.ProviderIds ?? {};
+  const rawRecord = raw as Record<string, unknown>;
+  const providerIds = readRecord(raw.Item.ProviderIds) ?? {};
+  const itemSeries = readRecord(raw.Item.Series);
+  const itemShow = readRecord(raw.Item.Show);
+  const seriesProviderIds =
+    readRecord(raw.Item.SeriesProviderIds) ??
+    readRecord(rawRecord.SeriesProviderIds) ??
+    readRecord(itemSeries?.ProviderIds) ??
+    readRecord(itemShow?.ProviderIds);
   const user = readRecord(raw.User);
   const server = readRecord(raw.Server);
+  const isEpisode = raw.Item.Type === "Episode";
 
   return {
     NotificationType: notificationType,
@@ -84,9 +102,15 @@ export function parseJellyfinWebhook(payload: unknown): JellyfinWebhook {
       ParentIndexNumber: parseOptionalNumber(raw.Item.ParentIndexNumber),
       IndexNumber: parseOptionalNumber(raw.Item.IndexNumber),
       ProviderIds: {
-        Tmdb: cleanString(providerIds.Tmdb) ?? cleanString(providerIds.TMDb),
-        Imdb: cleanString(providerIds.Imdb) ?? cleanString(providerIds.IMDb),
-        Tvdb: cleanString(providerIds.Tvdb) ?? cleanString(providerIds.TVDb),
+        Tmdb:
+          readProviderId(providerIds, ["Tmdb", "TMDb", "TMDB", "tmdb"]) ??
+          (isEpisode ? readProviderId(seriesProviderIds, ["Tmdb", "TMDb", "TMDB", "tmdb"]) : undefined),
+        Imdb:
+          readProviderId(providerIds, ["Imdb", "IMDb", "IMDB", "imdb"]) ??
+          (isEpisode ? readProviderId(seriesProviderIds, ["Imdb", "IMDb", "IMDB", "imdb"]) : undefined),
+        Tvdb:
+          readProviderId(providerIds, ["Tvdb", "TVDb", "TVDB", "tvdb"]) ??
+          (isEpisode ? readProviderId(seriesProviderIds, ["Tvdb", "TVDb", "TVDB", "tvdb"]) : undefined),
       },
     },
   };
@@ -156,6 +180,20 @@ function readRecord(value: unknown): Record<string, unknown> | undefined {
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     return value as Record<string, unknown>;
   }
+  return undefined;
+}
+
+function readProviderId(
+  providerIds: Record<string, unknown> | undefined,
+  keys: string[],
+): string | undefined {
+  if (!providerIds) return undefined;
+
+  for (const key of keys) {
+    const value = cleanString(providerIds[key]);
+    if (value) return value;
+  }
+
   return undefined;
 }
 

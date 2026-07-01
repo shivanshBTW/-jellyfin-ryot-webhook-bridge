@@ -229,6 +229,35 @@ export class RyotClient {
       }
     }
 
+    if (!target.tmdbId) {
+      const exactTitleMatches = inspected.filter(
+        (details) =>
+          details.source.toUpperCase() === "TMDB" &&
+          details.lot.toUpperCase() === target.lot &&
+          normalizeTitle(details.title) === normalizeTitle(target.title),
+      );
+      const exactTitleYearMatches = exactTitleMatches.filter(
+        (details) => target.year !== undefined && details.publishYear === target.year,
+      );
+      const selected =
+        exactTitleYearMatches.length === 1
+          ? exactTitleYearMatches[0]
+          : exactTitleMatches.length === 1
+            ? exactTitleMatches[0]
+            : undefined;
+
+      if (selected) {
+        logInfo("Resolved Ryot metadata ID by single exact title match", {
+          metadataId: selected.id,
+          title: selected.title,
+          source: selected.source,
+          identifier: selected.identifier,
+          publishYear: selected.publishYear,
+        });
+        return selected.id;
+      }
+    }
+
     throw new HttpError(404, "Unable to verify a matching Ryot metadata ID", {
       title: target.title,
       tmdbId: target.tmdbId,
