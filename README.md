@@ -11,7 +11,7 @@ http://localhost:8787/jellyfin-markplayed
 The bridge then uses the Ryot GraphQL API directly at:
 
 ```text
-https://ryot.shivansh.top/backend/graphql
+https://ryot.example.com/backend/graphql
 ```
 
 Keep the official Ryot Jellyfin Sink separate for playback events:
@@ -47,13 +47,13 @@ Copy-Item .env.example .env
 Edit `.env`:
 
 ```env
-RYOT_BASE_URL=https://ryot.shivansh.top
-RYOT_AUTH_HEADER=Bearer <my_ryot_api_token>
+RYOT_BASE_URL=https://ryot.example.com
+RYOT_AUTH_HEADER=Bearer <your_ryot_api_token>
 PORT=8787
 HOST=127.0.0.1
 ```
 
-Do not commit `.env`. Do not bind this service to `0.0.0.0`.
+`RYOT_BASE_URL` and `RYOT_AUTH_HEADER` are required. Do not commit `.env`. Do not bind this service to `0.0.0.0`.
 
 ## Run
 
@@ -89,7 +89,7 @@ Windows PowerShell:
 ```powershell
 curl.exe -i -X POST "http://localhost:8787/jellyfin-markplayed" `
   -H "Content-Type: application/json" `
-  --data "{\"NotificationType\":\"MarkPlayed\",\"NotificationUsername\":\"shivanshbtw\",\"UserId\":\"af7019a5-bbb2-4a69-82cb-c75dab7a09d6\",\"Item\":{\"Id\":\"16de9121-6196-6c81-446d-9f028b10bac1\",\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProductionYear\":\"2009\",\"ProviderIds\":{\"Tmdb\":\"19995\",\"Imdb\":\"tt0499549\",\"Tvdb\":\"\"}}}"
+  --data "{\"NotificationType\":\"MarkPlayed\",\"NotificationUsername\":\"example-user\",\"UserId\":\"00000000-0000-0000-0000-000000000000\",\"Item\":{\"Id\":\"00000000-0000-0000-0000-000000000001\",\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProductionYear\":\"2009\",\"ProviderIds\":{\"Tmdb\":\"19995\",\"Imdb\":\"tt0499549\",\"Tvdb\":\"\"}}}"
 ```
 
 Example successful response:
@@ -110,7 +110,7 @@ Example successful response:
 ```powershell
 curl.exe -i -X POST "http://localhost:8787/jellyfin-markplayed" `
   -H "Content-Type: application/json" `
-  --data "{\"NotificationType\":\"MarkUnplayed\",\"NotificationUsername\":\"shivanshbtw\",\"Item\":{\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProviderIds\":{\"Tmdb\":\"19995\"}}}"
+  --data "{\"NotificationType\":\"MarkUnplayed\",\"NotificationUsername\":\"example-user\",\"Item\":{\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProviderIds\":{\"Tmdb\":\"19995\"}}}"
 ```
 
 Expected response:
