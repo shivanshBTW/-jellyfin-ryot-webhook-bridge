@@ -17,6 +17,15 @@ type SearchAttempt = {
   lot: string;
 };
 
+type RyotMetadataDetails = {
+  id: string;
+  title: string;
+  lot: string;
+  identifier: string;
+  source: string;
+  publishYear?: number | null;
+};
+
 const metadataSearchQuery = `
   query MetadataSearch($input: MetadataSearchInput!) {
     metadataSearch(input: $input) {
@@ -31,10 +40,17 @@ const metadataSearchQuery = `
   }
 `;
 
-const commitMetadataMutation = `
-  mutation CommitMetadata($input: CommitMediaInput!) {
-    commitMetadata(input: $input) {
-      id
+const metadataDetailsQuery = `
+  query MetadataDetails($metadataId: String!) {
+    metadataDetails(metadataId: $metadataId) {
+      response {
+        id
+        title
+        lot
+        identifier
+        source
+        publishYear
+      }
     }
   }
 `;
@@ -53,65 +69,12 @@ export class RyotClient {
   }
 
   async resolveMetadataId(target: RyotSearchTarget): Promise<string> {
-    if (target.tmdbId) {
-      try {
-        const metadataId = await this.commitMetadataFromExternalIdentifier(
-          target,
-          "TMDB",
-          target.tmdbId,
-        );
-        logInfo("Resolved Ryot metadata ID from Jellyfin TMDB ID", {
-          metadataId,
-          searchedTitle: target.title,
-          tmdbId: target.tmdbId,
-        });
-        return metadataId;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const details = error instanceof HttpError ? error.details : undefined;
-        logWarn("Could not resolve Ryot metadata ID from TMDB ID", {
-          title: target.title,
-          tmdbId: target.tmdbId,
-          message,
-          details,
-        });
-        throw new HttpError(
-          502,
-          "Unable to resolve Ryot metadata ID from Jellyfin TMDB ID; refusing unsafe search fallback",
-          {
-            title: target.title,
-            tmdbId: target.tmdbId,
-            message,
-            details,
-          },
-        );
-      }
-    }
-
     const search = await this.searchMetadata(target);
     logInfo("Ryot metadataSearch raw response", compactJson(search.raw));
 
     const directIds = findStringArraysByKey(search.raw, "items").flat();
     if (directIds.length > 0) {
-      if (target.tmdbId) {
-        throw new HttpError(
-          502,
-          "Ryot search returned only metadata IDs, so the TMDB match cannot be verified",
-          {
-            title: target.title,
-            tmdbId: target.tmdbId,
-            candidateIds: directIds,
-          },
-        );
-      }
-
-      const metadataId = directIds[0];
-      logInfo("Resolved Ryot metadata ID from search ID list", {
-        metadataId,
-        searchedTitle: target.title,
-        source: search.source,
-      });
-      return metadataId;
+      return this.resolveFromCandidateIds(target, directIds);
     }
 
     const candidates = collectObjects(search.raw).filter(isSearchCandidate);
@@ -134,7 +97,18 @@ export class RyotClient {
         "externalId",
       ]);
       if (externalIdentifier) {
-        return this.commitMetadataFromExternalIdentifier(target, search.source, externalIdentifier);
+        if (target.tmdbId && externalIdentifier !== target.tmdbId) {
+          throw new HttpError(502, "Search result did not match Jellyfin TMDB ID", {
+            title: target.title,
+            tmdbId: target.tmdbId,
+            externalIdentifier,
+          });
+        }
+        throw new HttpError(
+          502,
+          "Ryot returned an external identifier without a metadata ID",
+          selected,
+        );
       }
     }
 
@@ -218,55 +192,57 @@ export class RyotClient {
     throw new HttpError(502, "All Ryot metadataSearch attempts failed", errors);
   }
 
-  private async commitMetadataFromExternalIdentifier(
+  private async resolveFromCandidateIds(
     target: RyotSearchTarget,
-    source: string,
-    identifier: string,
+    candidateIds: string[],
   ): Promise<string> {
-    logInfo("Committing object-shaped search result to resolve Ryot metadata ID", {
-      title: target.title,
-      lot: target.lot,
-      source,
-      identifier,
-    });
+    const inspected: RyotMetadataDetails[] = [];
 
-    const lotCandidates =
-      target.lot === "MOVIE" ? ["MOVIE", "Movie"] : ["SHOW", "Show"];
-    const sourceCandidates = uniqueStrings([source, "TMDB", "Tmdb"]);
-    const errors: string[] = [];
+    for (const metadataId of candidateIds) {
+      const details = await this.getMetadataDetails(metadataId);
+      inspected.push(details);
 
-    for (const lotCandidate of lotCandidates) {
-      for (const sourceCandidate of sourceCandidates) {
-        try {
-          const data = await this.graphql<{ commitMetadata: { id: string } }>(
-            commitMetadataMutation,
-            {
-              input: {
-                name: target.title,
-                unique: {
-                  lot: lotCandidate,
-                  source: sourceCandidate,
-                  identifier,
-                },
-              },
-            },
-          );
-          return data.commitMetadata.id;
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          const details = error instanceof HttpError ? error.details : undefined;
-          errors.push(
-            `${lotCandidate}/${sourceCandidate}: ${message} ${formatErrorDetails(details)}`,
-          );
+      if (target.tmdbId) {
+        if (
+          details.source.toUpperCase() === "TMDB" &&
+          details.identifier === target.tmdbId &&
+          details.lot.toUpperCase() === target.lot
+        ) {
+          logInfo("Resolved Ryot metadata ID by verified TMDB match", {
+            metadataId: details.id,
+            title: details.title,
+            source: details.source,
+            identifier: details.identifier,
+          });
+          return details.id;
         }
+        continue;
+      }
+
+      if (metadataDetailsMatchesTitle(details, target)) {
+        logInfo("Resolved Ryot metadata ID by title/year match", {
+          metadataId: details.id,
+          title: details.title,
+          publishYear: details.publishYear,
+        });
+        return details.id;
       }
     }
 
-    throw new HttpError(
-      502,
-      "Search returned an external identifier, but Ryot commitMetadata fallback failed",
-      errors,
-    );
+    throw new HttpError(404, "Unable to verify a matching Ryot metadata ID", {
+      title: target.title,
+      tmdbId: target.tmdbId,
+      candidateIds,
+      inspected,
+    });
+  }
+
+  private async getMetadataDetails(metadataId: string): Promise<RyotMetadataDetails> {
+    const data = await this.graphql<{
+      metadataDetails: { response: RyotMetadataDetails };
+    }>(metadataDetailsQuery, { metadataId });
+
+    return data.metadataDetails.response;
   }
 
   private async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
@@ -374,6 +350,16 @@ function scoreCandidate(candidate: Record<string, unknown>, target: RyotSearchTa
   return score;
 }
 
+function metadataDetailsMatchesTitle(
+  details: RyotMetadataDetails,
+  target: RyotSearchTarget,
+): boolean {
+  if (details.lot.toUpperCase() !== target.lot) return false;
+  if (normalizeTitle(details.title) !== normalizeTitle(target.title)) return false;
+  if (target.year !== undefined && details.publishYear !== target.year) return false;
+  return true;
+}
+
 function looksCacheOnly(value: unknown): boolean {
   if (!isRecord(value) && !Array.isArray(value)) return false;
   const json = JSON.stringify(value).toLowerCase();
@@ -409,10 +395,6 @@ function normalizeTitle(value: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return [...new Set(values.filter((value) => value.trim().length > 0))];
 }
 
 function formatErrorDetails(details: unknown): string {
