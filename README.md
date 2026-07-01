@@ -93,7 +93,7 @@ Windows PowerShell:
 ```powershell
 curl.exe -i -X POST "http://localhost:8787/jellyfin-markplayed" `
   -H "Content-Type: application/json" `
-  --data "{\"NotificationType\":\"MarkPlayed\",\"NotificationUsername\":\"example-user\",\"UserId\":\"00000000-0000-0000-0000-000000000000\",\"Item\":{\"Id\":\"00000000-0000-0000-0000-000000000001\",\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProductionYear\":\"2009\",\"ProviderIds\":{\"Tmdb\":\"19995\",\"Imdb\":\"tt0499549\",\"Tvdb\":\"\"}}}"
+  --data "{\"Event\":\"MarkPlayed\",\"User\":{\"Id\":\"00000000-0000-0000-0000-000000000000\",\"Name\":\"example-user\"},\"Server\":{\"Name\":\"Jellyfin\"},\"Item\":{\"Id\":\"00000000-0000-0000-0000-000000000001\",\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProductionYear\":\"2009\",\"ProviderIds\":{\"Tmdb\":\"19995\",\"Imdb\":\"tt0499549\",\"Tvdb\":\"\"},\"UserData\":{\"Played\":true}}}"
 ```
 
 Example successful response:
@@ -114,7 +114,7 @@ Example successful response:
 ```powershell
 curl.exe -i -X POST "http://localhost:8787/jellyfin-markplayed" `
   -H "Content-Type: application/json" `
-  --data "{\"NotificationType\":\"MarkUnplayed\",\"NotificationUsername\":\"example-user\",\"Item\":{\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProviderIds\":{\"Tmdb\":\"19995\"}}}"
+  --data "{\"Event\":\"MarkUnplayed\",\"User\":{\"Name\":\"example-user\"},\"Server\":{\"Name\":\"Jellyfin\"},\"Item\":{\"Name\":\"Avatar\",\"Type\":\"Movie\",\"ProviderIds\":{\"Tmdb\":\"19995\"},\"UserData\":{\"Played\":false}}}"
 ```
 
 Expected response:
