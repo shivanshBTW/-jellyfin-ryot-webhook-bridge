@@ -17,7 +17,14 @@ const ryot = new RyotClient({
 });
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(
+  express.json({
+    limit: '1mb',
+    type: ['application/json', 'application/*+json'],
+  }),
+);
+app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use(express.text({ limit: '1mb', type: '*/*' }));
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: SERVICE_NAME });
@@ -26,7 +33,7 @@ app.get('/health', (_req, res) => {
 app.post(
   '/jellyfin-markplayed',
   asyncHandler(async (req, res) => {
-    const payload = parseJellyfinWebhook(req.body);
+    const payload = parseJellyfinWebhook(normalizeWebhookBody(req.body));
     const item = payload.Item;
 
     logInfo('Received Jellyfin webhook', {
@@ -179,6 +186,50 @@ function asyncHandler(
   return (req: Request, res: Response, next: NextFunction) => {
     handler(req, res, next).catch(next);
   };
+}
+
+function normalizeWebhookBody(body: unknown): unknown {
+  if (typeof body === 'string') {
+    return parseJsonString(body) ?? body;
+  }
+
+  if (Buffer.isBuffer(body)) {
+    const text = body.toString('utf8');
+    return parseJsonString(text) ?? text;
+  }
+
+  if (isRecord(body)) {
+    for (const key of ['payload', 'body', 'json', 'data']) {
+      const value = body[key];
+      if (typeof value === 'string') {
+        const parsed = parseJsonString(value);
+        if (parsed !== undefined) return parsed;
+      }
+    }
+
+    const keys = Object.keys(body);
+    if (keys.length === 1) {
+      const parsedKey = parseJsonString(keys[0]);
+      if (parsedKey !== undefined) return parsedKey;
+    }
+  }
+
+  return body;
+}
+
+function parseJsonString(value: string): unknown | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 function requireString(value: string | undefined, message: string): string {
